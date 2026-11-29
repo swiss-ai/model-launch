@@ -1,0 +1,8 @@
+perf: 4 round(s) judged against baseline round 0, tool sglang_bench
+noise band: 10.0% (a round must beat the best by more to be kept; within it either way is no_change)
+  round 0 [baseline] (start) launch config: 7074 tok/s (1769 per GPU, 0.157 GPU-h per 1M) at concurrency 128, TTFT p95 3.7 s, 72.9 tok/s per user, quality 87.6; limited by latency_bound
+  round 1 [kept] (shape) shape TP4 · 1 node -> TP2 DP2 · 1 node: 9018 tok/s (2254 per GPU, 0.123 GPU-h per 1M) at concurrency 256, TTFT p95 5.3 s, 40.6 tok/s per user, quality 85.6 (-2.0 pts vs 87.6; 7 questions lost, 2 won); limited by latency_bound
+  round 2 [no_change] (engine) --kv-cache-dtype default -> fp8_e4m3: 9277 tok/s (2319 per GPU, 0.120 GPU-h per 1M) at concurrency 256, TTFT p95 5.2 s, 42.6 tok/s per user, quality 86.0 (-1.6 pts vs 87.6; 16 questions lost, 12 won); limited by latency_bound
+  round 3 [no_change] (engine) --chunked-prefill-size default -> 16384: 8581 tok/s (2145 per GPU, 0.129 GPU-h per 1M) at concurrency 256, TTFT p95 5.8 s, 40.5 tok/s per user, quality 86.0 (-1.6 pts vs 87.6; 8 questions lost, 4 won); limited by graph_coverage
+best: round 1
+next: the image or shape layer (latency_bound: concurrency 512 breaks the limits (TTFT p95 15.8 s > 8 s): the highest level within them is 256; untuned_gemm: aiter has no tuned config for 4 GEMM shapes (N x K: 3072x4096, 4096x2048, 4096x6144, 12288x4096) over up to 557 batch sizes: they run its default kernel; oversharded: TP2 for 8.2 GB of weights per GPU (128 GB each): the model fits on fewer GPUs per replica, so TP's all-reduce buys nothing)
