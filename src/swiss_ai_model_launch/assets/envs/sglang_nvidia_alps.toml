@@ -1,0 +1,23 @@
+# SGLang base image with the Alps network stack built in, released by model-launch-images CI from main. {arch} is resolved per system (arm64 on clariden).
+image = "/capstor/store/cscs/swissai/infra01/container-images/ci/sglang_nvidia_alps-{arch}.sqsh"
+
+# No host libraries: the image carries its own libfabric and NCCL plugin.
+mounts = [
+  "/capstor/store/cscs/swissai/infra01/opentela-share:/opentelabin",
+  "/capstor",
+  "/iopsstor",
+]
+
+workdir = "/opt"
+
+# The network defaults (FI_*, NCCL_*, NVSHMEM_*) are ENV in the image; set one here only to override it.
+[env]
+# NCCL_DEBUG = "INFO"  # uncomment for debugging
+# NCCL_DEBUG_SUBSYS = "INIT,NET"  # uncomment for debugging
+SGL_ENABLE_JIT_DEEPGEMM = "0"
+VLLM_ALLREDUCE_USE_SYMM_MEM = "0"
+
+# Hooks off: they would mount the host's libfabric and NCCL plugin over the image's.
+[annotations]
+com.hooks.aws_ofi_nccl.enabled = "false"
+com.hooks.cxi.enabled = "false"
