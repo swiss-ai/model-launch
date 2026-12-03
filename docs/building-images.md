@@ -23,8 +23,16 @@ workdir = "/workspace/"
 
 `{arch}` is substituted on the batch host from `uname -m` — the launcher can't know the target arch. A pinned path (`-arm64.sqsh`) is passed through untouched.
 
+The `*_nvidia_alps` images carry their own Slingshot network stack (libfabric with the CXI provider and the aws-ofi-nccl plugin) and its `FI_*` / `NCCL_*` defaults. Run them with the Container Engine's network hooks off and no host libraries mounted, as `vllm_nvidia_alps.toml` does; otherwise the host's libfabric and plugin are loaded instead of the image's:
+
+```toml
+[annotations]
+com.hooks.aws_ofi_nccl.enabled = "false"
+com.hooks.cxi.enabled = "false"
+```
+
 Then launch with it: `sml advanced --environment src/.../envs/my_image.toml ...`. See [Adding a new model recipe](development.md#adding-a-new-model-recipe).
 
 To try an image from an open images-repository PR, point the env toml at its `pr-<N>` path, and revert before merging — those artifacts are deleted when that PR closes.
 
-Images are updated in place (a vLLM upgrade is a change to `vllm_base`, not a new image), so every env toml that names one gets the new build when it merges, with no rollback.
+Images are updated in place (a vLLM upgrade is a change to `vllm_nvidia_alps`, not a new image), so every env toml that names one gets the new build when it merges, with no rollback.
