@@ -32,7 +32,7 @@ For the guided flow with a curated catalog, use [`sml`](usage-sml.md).
 | `--router-args`             |                         | Arguments forwarded to the router (`--router sglang`)                                                                            |
 | `--disable-opentela`        |                         | Disable OpenTela wrapper                                                                                                         |
 | `--opentela-bootstrap-addr` |                         | Override the OpenTela bootstrap peer (full multiaddr)                                                                            |
-| `--dev`                     |                         | Shorthand for the dev OpenTela bootstrap peer                                                                                    |
+| `--dev`                     |                         | Serve through the dev platform (OpenTela v2 dev gateway)                                                                         |
 | `--disable-metrics`         |                         | Disable vmagent metrics push                                                                                                     |
 | `--disable-dcgm-exporter`   |                         | Disable DCGM GPU metrics exporter                                                                                                |
 | `--pre-launch-cmds`         |                         | Shell commands to run before the framework starts                                                                                |
@@ -200,12 +200,12 @@ Pass `--disable-opentela` when:
 
 If you disable it, you're responsible for reaching the model yourself — usually directly via its host:port from another job on the same cluster.
 
-## Pointing at a different OpenTela bootstrap peer
+## Pointing at a different OpenTela
 
 The bootstrap multiaddr the replica uses to join the mesh is baked in — it's the prod peer by default. Two flags override it:
 
-- `--dev` — switch to the dev-datacenter peer. Shorthand for the most common alternate environment.
-- `--opentela-bootstrap-addr <multiaddr>` — point at an arbitrary peer, e.g. an OpenTela instance running in another datacenter or on a custom IP. Takes precedence over `--dev` if both are passed (with a warning).
+- `--dev` — serve through the dev platform. The job does not join a mesh: it fetches the OpenTela v2 agent from the dev gateway (`https://opentela-dev.swissai.svc.cscs.ch`, reachable from CSCS only) and opens one outbound tunnel to it. The worker token is read from a project-only file on the cluster. Nodes that do not serve (multi-node followers, replica heads behind an SGLang router) run without OpenTela in this mode.
+- `--opentela-bootstrap-addr <multiaddr>` — point at an arbitrary OpenTela v1 peer, e.g. an instance running in another datacenter or on a custom IP. Takes precedence over `--dev` if both are passed (with a warning).
 
 Example:
 
