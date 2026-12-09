@@ -100,6 +100,11 @@ class LaunchArgs(BaseModel):
     router_args: str = ""
     disable_opentela: bool = False
     opentela_bootstrap_addr: str | None = None
+    # OpenTela v2: when set, the job joins this gateway with the v2 agent
+    # (fetched from the gateway) instead of the v1 mesh. CLI: `--dev`.
+    opentela_gateway: str | None = None
+    # File on the cluster holding the worker token for opentela_gateway.
+    opentela_token_file: str = "/capstor/store/cscs/swissai/infra01/opentela-share/opentela-v2-dev.token"  # noqa: S105 (a path, not a secret)
     dev: bool = False
     telemetry_endpoint: str | None = None
     metrics_remote_write_url: str = "https://prometheus-dev.swissai.svc.cscs.ch/api/v1/write"

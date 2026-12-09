@@ -159,7 +159,8 @@ def build_report(
         health = check_health(node_ip, framework_port, timeout)
         if health == "HEALTHY":
             last_seen[index] = now
-            if index not in peer_ids and peer_attempts.get(index, 0) < _MAX_PEER_ATTEMPTS:
+            # Port 0: no local OpenTela API to ask (an OpenTela v2 agent listens on nothing).
+            if opentela_port and index not in peer_ids and peer_attempts.get(index, 0) < _MAX_PEER_ATTEMPTS:
                 peer_attempts[index] = peer_attempts.get(index, 0) + 1
                 resolved = resolve_peer_id(host, opentela_port, _SRUN_TIMEOUT_SECONDS)
                 if resolved:

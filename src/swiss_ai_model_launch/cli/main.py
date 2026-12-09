@@ -29,7 +29,7 @@ from swiss_ai_model_launch.cli.loadtest import add_loadtest_parser, run_loadtest
 from swiss_ai_model_launch.launchers import FirecRESTLauncher, Launcher, SlurmLauncher
 from swiss_ai_model_launch.launchers.container import CONTAINER_RUNTIME_EDF, CONTAINER_RUNTIME_PYXIS
 from swiss_ai_model_launch.launchers.firecrest_auth import build_client
-from swiss_ai_model_launch.launchers.framework import OPENTELA_BOOTSTRAP_ADDR_DEV, render_master, render_rank_scripts
+from swiss_ai_model_launch.launchers.framework import OPENTELA_GATEWAY_DEV, render_master, render_rank_scripts
 from swiss_ai_model_launch.launchers.job_status import JobStatus
 from swiss_ai_model_launch.launchers.launch_args import (
     DEFAULT_MAX_JOB_TIME,
@@ -342,14 +342,18 @@ def _add_advanced_launch_arguments(
         help=(
             "Override the OpenTela bootstrap multiaddr "
             "(e.g. /ip4/<host>/tcp/<port>/p2p/<peer-id>). "
-            "Takes precedence over --dev. Defaults to the prod peer."
+            "Joins the OpenTela v1 mesh at that peer. Takes precedence over --dev. Defaults to the prod peer."
         ),
     )
     advanced_parser.add_argument(
         "--dev",
         dest="dev",
         action="store_true",
-        help=("Shorthand for the dev OpenTela bootstrap peer. Ignored if --opentela-bootstrap-addr is also set."),
+        help=(
+            "Serve through the dev platform: join the OpenTela v2 dev gateway "
+            f"({OPENTELA_GATEWAY_DEV}) with the v2 agent instead of the prod mesh. "
+            "Ignored if --opentela-bootstrap-addr is also set."
+        ),
     )
     advanced_parser.add_argument(
         "--disable-dcgm-exporter",
@@ -876,10 +880,10 @@ def build_launch_args_from_advanced(
                 "warning: --dev ignored because --opentela-bootstrap-addr was given.",
                 file=sys.stderr,
             )
-    elif getattr(args, "dev", False):
-        opentela_bootstrap_addr = OPENTELA_BOOTSTRAP_ADDR_DEV
     else:
         opentela_bootstrap_addr = None
+    # --dev is the OpenTela v2 dev gateway; the v1 dev mesh is retired.
+    opentela_gateway = OPENTELA_GATEWAY_DEV if getattr(args, "dev", False) and not opentela_bootstrap_addr else None
 
     return LaunchArgs(
         job_name=job_name,
@@ -902,6 +906,7 @@ def build_launch_args_from_advanced(
         router_args=args.router_args,
         disable_opentela=args.disable_opentela,
         opentela_bootstrap_addr=opentela_bootstrap_addr,
+        opentela_gateway=opentela_gateway,
         dev=getattr(args, "dev", False),
         disable_dcgm_exporter=args.disable_dcgm_exporter,
         disable_metrics=args.disable_metrics,

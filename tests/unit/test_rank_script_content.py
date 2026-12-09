@@ -1,6 +1,7 @@
 from swiss_ai_model_launch.launchers.framework import (
     OPENTELA_BOOTSTRAP_ADDR,
     OPENTELA_BOOTSTRAP_ADDR_DEV,
+    OPENTELA_GATEWAY_DEV,
     render_master,
     render_rank_scripts,
 )
@@ -148,6 +149,53 @@ def test_telemetry_payload_uses_resolved_bootstrap_addr():
     )
     master = render_master(args)
     assert f'"ocf_bootstrap_addr": "{OPENTELA_BOOTSTRAP_ADDR_DEV}"' in master
+
+
+def test_gateway_head_joins_with_the_v2_agent():
+    args = _make_args(
+        framework="vllm",
+        topology=Topology(replicas=1, nodes_per_replica=2),
+        opentela_gateway=OPENTELA_GATEWAY_DEV,
+    )
+    scripts = render_rank_scripts(args)
+    head = scripts["head.sh"]
+    assert "$OPENTELA_BIN" not in head
+    assert "--bootstrap.static" not in head
+    assert f'"{OPENTELA_GATEWAY_DEV}/download/otela-agent-linux-$otela_arch.tar.gz"' in head
+    assert f'    -gateway "{OPENTELA_GATEWAY_DEV}" \\\n' in head
+    assert "    -target http://127.0.0.1:8080 \\\n" in head
+    assert f"    -model {args.served_model_name} \\\n" in head
+    assert "    -label slurm_job_id=$SLURM_JOB_ID \\\n" in head
+    assert "--label" not in head
+    assert '    -subprocess "bash $ray_head_script"' in head
+    # The token is read with tracing off, so `set -x` does not log it.
+    token_at = head.index("OTELA_TOKEN=$(cat ")
+    assert head.rindex("set +x", 0, token_at) > head.rindex("set -ex", 0, token_at)
+    assert head.index("set -x", token_at) < head.index('otela-agent" ')
+    # v2 has no metrics-only membership: a follower runs its command directly.
+    follower = scripts["follower.sh"]
+    assert "otela-agent" not in follower
+    assert "$OPENTELA_BIN" not in follower
+    assert "ray start --address=$replica_head_ip" in follower
+
+
+def test_gateway_router_is_the_served_target():
+    args = _make_args(
+        framework="sglang",
+        router="sglang",
+        topology=Topology(replicas=2, nodes_per_replica=1),
+        opentela_gateway=OPENTELA_GATEWAY_DEV,
+    )
+    scripts = render_rank_scripts(args)
+    assert "    -target http://127.0.0.1:30000 \\\n" in scripts["router.sh"]
+    assert "otela-agent" not in scripts["head.sh"]
+
+
+def test_gateway_in_telemetry_and_no_peer_lookup():
+    args = _make_args(telemetry_endpoint="https://telemetry.example.com/jobs", opentela_gateway=OPENTELA_GATEWAY_DEV)
+    master = render_master(args)
+    assert f'"ocf_bootstrap_addr": "{OPENTELA_GATEWAY_DEV}"' in master
+    assert "SML_HEALTH_OPENTELA_PORT=0 " in master
 
 
 def test_vllm_follower_opentela_metrics_only():
