@@ -1,0 +1,8 @@
+perf: 4 round(s) judged against baseline round 0, tool sglang_bench
+noise band: 1.0% (a round must beat the best by more to be kept; within it either way is no_change)
+  round 0 [baseline] (start) launch config: 2564 tok/s (641 per GPU, 0.433 GPU-h per 1M) at concurrency 16, TTFT p95 0.6 s, 194.0 tok/s per user, quality 88.0; limited by untuned_gemm
+  round 1 [no_change] (engine) --num-continuous-decode-steps default -> 8: 2541 tok/s (635 per GPU, 0.437 GPU-h per 1M) at concurrency 16, TTFT p95 0.6 s, 191.5 tok/s per user, quality 87.6 (-0.4 pts vs 88.0; 2 questions lost, 1 won); limited by untuned_gemm
+  round 2 [reverted] (shape) shape TP4 · 1 node -> TP1 DP4 · 1 node: 1468 tok/s (184 per GPU, 1.514 GPU-h per 1M) at concurrency 16, TTFT p95 0.6 s, 99.8 tok/s per user, quality 87.6 (-0.4 pts vs 88.0; 4 questions lost, 3 won); limited by communication
+  round 3 [failed] (engine) --kv-cache-dtype default -> fp8_e4m3: rebuild rejected by yazhuo.zhang@inf.ethz.ch
+best: round 0
+next: the image or shape layer (communication: PP2 hands activations across nodes; modelled 50% of a decode step at concurrency 1; TPOT there 7.5 ms; fixed_overhead: a decode step costs 5.8 ms before any request and 0.067 ms per running request (fit over 1830 log lines, batches up to 9); reading the weights and the all-reduces' latency takes 0.8 ms; untuned_gemm: aiter has no tuned config for 4 GEMM shapes (N x K: 1536x4096, 4096x1024, 4096x3072, 6144x4096) over up to 299 batch sizes: they run its default kernel; oversharded: TP4 for 2.0 GB of weights per GPU (128 GB each): the model fits on fewer GPUs per replica, so TP's all-reduce buys nothing)

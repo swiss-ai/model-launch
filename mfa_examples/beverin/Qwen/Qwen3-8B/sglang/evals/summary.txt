@@ -1,0 +1,5 @@
+quality: post_train, tasks gsm8k, 250 questions each; a round is rejected below its reference by more than 2 pts (or twice the standard error)
+  round 0 [baseline]: gsm8k 88.0, quality 88.0
+  round 1 [no_change]: gsm8k 87.6, quality 87.6 (-0.4 pts vs 88.0; 2 questions lost, 1 won)
+  round 2 [reverted]: gsm8k 87.6, quality 87.6 (-0.4 pts vs 88.0; 4 questions lost, 3 won)
+  round 3 [failed]: not run
