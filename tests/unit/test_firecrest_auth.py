@@ -1,10 +1,14 @@
+import json
+
 import firecrest as f7t
 import httpx
 import pytest
+import requests
 
 from swiss_ai_model_launch.launchers.firecrest_auth import (
     API_KEY_HEADER,
     ApiKeyAuth,
+    ClientCredentialsAuth,
     build_client,
     build_client_from_env,
 )
@@ -70,7 +74,7 @@ def test_client_credentials_are_still_used_when_no_api_key_is_set() -> None:
         client_secret="secret",  # noqa: S106
         token_uri="https://auth.cscs.ch/token",  # noqa: S106
     )
-    assert isinstance(client._authorization, f7t.ClientCredentialsAuth)
+    assert isinstance(client._authorization, ClientCredentialsAuth)
 
 
 def test_incomplete_credentials_are_rejected() -> None:
@@ -90,4 +94,71 @@ def test_build_client_from_env_reads_either_credential_kind() -> None:
             "SML_FIRECREST_TOKEN_URI": "https://auth.cscs.ch/token",
         },
     )
-    assert isinstance(client_credentials_client._authorization, f7t.ClientCredentialsAuth)
+    assert isinstance(client_credentials_client._authorization, ClientCredentialsAuth)
+
+
+class _TokenEndpoint:
+    """Stands in for Keycloak: accepts the secret only by the method the client requires."""
+
+    def __init__(self, required: str | None, secret: str = "secret") -> None:  # noqa: S107
+        self.required = required
+        self.secret = secret
+        self.methods_seen: list[str] = []
+
+    def post(
+        self, url: str, *, data: dict[str, str], auth: tuple[str, str] | None = None, **_: object
+    ) -> requests.Response:
+        method = "client_secret_basic" if auth else "client_secret_post"
+        self.methods_seen.append(method)
+        secret = auth[1] if auth else data["client_secret"]
+        if self.required and method != self.required:
+            return _response(
+                401,
+                {
+                    "error": "unauthorized_client",
+                    "error_description": "Invalid method used to get client secret. Client requires "
+                    f"method '{self.required}' to obtain client secret from the request",
+                },
+            )
+        if secret != self.secret:
+            return _response(
+                401,
+                {"error": "unauthorized_client", "error_description": "Invalid client or Invalid client credentials"},
+            )
+        return _response(200, {"access_token": f"token-{len(self.methods_seen)}", "expires_in": 0})
+
+
+def _response(status: int, body: dict[str, object]) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status
+    response._content = json.dumps(body).encode()
+    # pyfirecrest reads the request headers when it formats a failed response.
+    response.request = requests.Request("POST", "https://auth.cscs.ch/token").prepare()
+    return response
+
+
+def _auth(monkeypatch: pytest.MonkeyPatch, endpoint: _TokenEndpoint, secret: str = "secret") -> ClientCredentialsAuth:  # noqa: S107
+    monkeypatch.setattr("firecrest.Authorization.requests.post", endpoint.post)
+    return ClientCredentialsAuth("id", secret, "https://auth.cscs.ch/token")
+
+
+def test_client_secret_is_posted_when_the_client_accepts_that(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = _TokenEndpoint(required="client_secret_post")
+    assert _auth(monkeypatch, endpoint).get_access_token() == "token-1"
+    assert endpoint.methods_seen == ["client_secret_post"]
+
+
+def test_client_requiring_basic_auth_gets_it_and_keeps_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = _TokenEndpoint(required="client_secret_basic")
+    auth = _auth(monkeypatch, endpoint)
+    assert auth.get_access_token() == "token-2"
+    # The token above is already expired (expires_in=0), so this asks again.
+    assert auth.get_access_token() == "token-3"
+    assert endpoint.methods_seen == ["client_secret_post", "client_secret_basic", "client_secret_basic"]
+
+
+def test_wrong_secret_is_not_retried_with_another_method(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = _TokenEndpoint(required=None)
+    with pytest.raises(f7t.ClientsCredentialsException):
+        _auth(monkeypatch, endpoint, secret="wrong").get_access_token()  # noqa: S106
+    assert endpoint.methods_seen == ["client_secret_post"]
