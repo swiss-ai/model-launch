@@ -1,6 +1,7 @@
 import firecrest as f7t
 import httpx
 import pytest
+import requests
 
 from swiss_ai_model_launch.launchers.firecrest_auth import (
     API_KEY_HEADER,
@@ -91,3 +92,26 @@ def test_build_client_from_env_reads_either_credential_kind() -> None:
         },
     )
     assert isinstance(client_credentials_client._authorization, f7t.ClientCredentialsAuth)
+
+
+def test_client_secret_is_sent_as_basic_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def post(url: str, *, data: dict[str, str], auth: tuple[str, str] | None = None, **_: object) -> requests.Response:
+        seen.update(url=url, data=data, auth=auth)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"access_token": "token", "expires_in": 300}'
+        return response
+
+    monkeypatch.setattr("firecrest.Authorization.requests.post", post)
+    client = build_client(
+        _URL,
+        client_id="id",
+        client_secret="secret",  # noqa: S106
+        token_uri="https://auth.cscs.ch/token",  # noqa: S106
+    )
+
+    assert client._authorization.get_access_token() == "token"
+    assert seen["auth"] == ("id", "secret")
+    assert seen["data"] == {"grant_type": "client_credentials"}

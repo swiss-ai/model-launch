@@ -107,6 +107,10 @@ def build_client(
             client_secret=client_secret,
             token_uri=token_uri,
             min_token_validity=_MIN_TOKEN_VALIDITY,
+            # The Developer Portal generates keys that must reach the token endpoint as
+            # HTTP Basic auth (`curl -u` in its docs); it refuses a secret sent in the
+            # request body, pyfirecrest's default.
+            client_auth_method="client_secret_basic",
         ),
     )
 
