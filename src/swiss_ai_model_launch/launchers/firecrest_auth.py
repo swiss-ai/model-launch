@@ -6,11 +6,6 @@ as an ``X-API-Key`` header to the PAT gateway (e.g. ``https://f7t-pat.api.svc.cs
 
 pyfirecrest only implements the bearer flow, so API-key auth is layered on top with
 an httpx request hook that swaps the header out on the way to the FirecREST host.
-
-The Developer Portal fixes, per client, how the secret must reach the token endpoint:
-in the request body (``client_secret_post``, older clients) or as HTTP Basic auth
-(``client_secret_basic``, clients created since late 2026). The endpoint refuses the
-other one, so :class:`ClientCredentialsAuth` switches to the method it asks for.
 """
 
 import os
@@ -43,43 +38,6 @@ class ApiKeyAuth:
 
     def get_access_token(self) -> str:
         return _UNUSED_TOKEN
-
-
-class ClientCredentialsAuth:
-    """Client-credentials auth that sends the secret the way the client requires.
-
-    Starts with pyfirecrest's default, ``client_secret_post``. When the token endpoint
-    answers that the client requires the other method, it retries once with that one
-    and keeps using it.
-    """
-
-    _METHODS = ("client_secret_post", "client_secret_basic")
-
-    def __init__(self, client_id: str, client_secret: str, token_uri: str) -> None:
-        self._auths = {
-            method: f7t.ClientCredentialsAuth(
-                client_id=client_id,
-                client_secret=client_secret,
-                token_uri=token_uri,
-                min_token_validity=_MIN_TOKEN_VALIDITY,
-                client_auth_method=method,
-            )
-            for method in self._METHODS
-        }
-        self._method = self._METHODS[0]
-
-    def get_access_token(self) -> str:
-        try:
-            return self._auths[self._method].get_access_token()
-        except f7t.ClientsCredentialsException as exc:
-            # Keycloak: "Client requires method 'client_secret_basic' to obtain client
-            # secret from the request". Any other failure (wrong secret, unknown
-            # client) names no method and is raised as it is.
-            required = next((m for m in self._METHODS if m != self._method and f"'{m}'" in str(exc)), None)
-            if required is None:
-                raise
-            self._method = required
-            return self._auths[required].get_access_token()
 
 
 def _api_key_hook(api_key: str, firecrest_url: str) -> Callable[[httpx.Request], Awaitable[None]]:
@@ -144,7 +102,16 @@ def build_client(
 
     return f7t.v2.AsyncFirecrest(
         firecrest_url=firecrest_url,
-        authorization=ClientCredentialsAuth(client_id, client_secret, token_uri),
+        authorization=f7t.ClientCredentialsAuth(
+            client_id=client_id,
+            client_secret=client_secret,
+            token_uri=token_uri,
+            min_token_validity=_MIN_TOKEN_VALIDITY,
+            # The Developer Portal generates keys that must reach the token endpoint as
+            # HTTP Basic auth (`curl -u` in its docs); it refuses a secret sent in the
+            # request body, pyfirecrest's default.
+            client_auth_method="client_secret_basic",
+        ),
     )
 
 
