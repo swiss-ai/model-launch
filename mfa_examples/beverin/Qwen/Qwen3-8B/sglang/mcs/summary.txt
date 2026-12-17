@@ -1,0 +1,15 @@
+model-launch-factory run 454aaa2386424a46ae9302be1666528a, attempt ceed0fe0434748e3a3e2b282698b51fe (sglang)
+gate: PASSED — probe + streaming passed; advisory: core 11/13 (core_tokenizer_roundtrip, core_tokenizer_unicode); reasoning 10/15 (reason_tools_in_thinking, reason_tools_in_thinking_agent, reason_tools_stream, reason_tools_stream_nothink, reason_tools_stream_resumed)
+blocking capabilities: streaming
+
+probe: ok (HTTP 200)
+core 11/13 (core_tokenizer_roundtrip, core_tokenizer_unicode)
+  - core_tokenizer_roundtrip: broken KeyError: 'prompt'
+  - core_tokenizer_unicode: broken KeyError: 'prompt'
+streaming 4/4
+reasoning 10/15 (reason_tools_in_thinking, reason_tools_in_thinking_agent, reason_tools_stream, reason_tools_stream_nothink, reason_tools_stream_resumed)
+  - reason_tools_in_thinking: fail AssertionError: model answered without a tool call although the prompt asked for one; finish_reason='stop' content='\n\n'
+  - reason_tools_in_thinking_agent: fail AssertionError: model answered without a tool call although the prompt requires one; finish_reason='stop' content='\n\nThought: I need to determine the country by tracing the twinning relationships st
+  - reason_tools_stream: fail AssertionError: streamed tool call: no streamed tool_call deltas -- the tool parser never ran, so an agent would execute nothing. content='\n\n'
+  - reason_tools_stream_nothink: fail AssertionError: streamed tool call with thinking disabled: no streamed tool_call deltas -- the tool parser never ran, so an agent would execute nothing. content=''
+  - reason_tools_stream_resumed: fail AssertionError: streamed follow-up call: no streamed tool_call deltas -- the tool parser never ran, so an agent would execute nothing. content='\n\n'
