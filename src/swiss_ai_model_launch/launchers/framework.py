@@ -25,6 +25,13 @@ SGLANG_ROUTER_PORT = 30000
 # or shorthand `--dev`).
 OPENTELA_BOOTSTRAP_ADDR = "/ip4/148.187.108.178/tcp/43905/p2p/QmbUKJkCfotDzbFE5uoTsXD4GRyPHjzZC1f2yAGLoeBMn9"
 OPENTELA_BOOTSTRAP_ADDR_DEV = "/ip4/148.187.108.177/tcp/43905/p2p/QmTnRyTRyUs2UCpDJHAgSz9CVeYQL1K3KiW1MdTjKEN55z"
+# OpenTela v2 (hub-and-spoke) dev gateway, team tier. `--dev` joins it with the
+# v2 agent instead of the v1 dev mesh. Reachable from CSCS addresses only; it
+# exposes the worker tunnel and the agent download, nothing else.
+OPENTELA_GATEWAY_DEV = "https://opentela-dev.swissai.svc.cscs.ch"
+# The v2 agent gives up when the inference server has not answered by then
+# (its default is 30 minutes, too short for a large model on a cold cache).
+_OPENTELA_AGENT_TARGET_TIMEOUT = "6h"
 RAY_PORT = 6379
 NUM_GPUS_PER_NODE = 4
 SGLANG_DIST_INIT_PORT = 5757
@@ -90,7 +97,7 @@ def _compose_framework_args(launch_args: LaunchArgs) -> str:
     return f"--port {FRAMEWORK_PORT} {launch_args.framework_args}".strip()
 
 
-def _opentela_labels(launch_args: LaunchArgs) -> str:
+def _opentela_labels(launch_args: LaunchArgs, flag: str = "--label") -> str:
     # Users often write framework_args with bash line-continuations + indented
     # follow-on lines, which collapse to runs of whitespace inside the quoted
     # string. Normalise here so the on-mesh label is the canonical single-space
@@ -101,16 +108,16 @@ def _opentela_labels(launch_args: LaunchArgs) -> str:
         f"served_model_name={launch_args.served_model_name}",
         f"framework_args={framework_args_normalised}",
     ]
-    quoted = " \\\n".join(f"    --label {shlex.quote(kv)}" for kv in user_input)
+    quoted = " \\\n".join(f"    {flag} {shlex.quote(kv)}" for kv in user_input)
     seconds = time_str_to_seconds(launch_args.time)
     return (
-        "    --label launched_by=$USER \\\n"
-        "    --label slurm_job_id=$SLURM_JOB_ID \\\n"
-        "    --label slurm_partition=${SLURM_JOB_PARTITION:-unknown} \\\n"
-        "    --label worker_group_id=$SLURM_JOB_ID \\\n"
+        f"    {flag} launched_by=$USER \\\n"
+        f"    {flag} slurm_job_id=$SLURM_JOB_ID \\\n"
+        f"    {flag} slurm_partition=${{SLURM_JOB_PARTITION:-unknown}} \\\n"
+        f"    {flag} worker_group_id=$SLURM_JOB_ID \\\n"
         f"{quoted} \\\n"
-        "    --label started_at=$(date -u +%FT%TZ) \\\n"
-        f'    --label expires_at=$(date -u -d "+{seconds} seconds" +%FT%TZ) \\\n'
+        f"    {flag} started_at=$(date -u +%FT%TZ) \\\n"
+        f'    {flag} expires_at=$(date -u -d "+{seconds} seconds" +%FT%TZ) \\\n'
     )
 
 
@@ -118,7 +125,37 @@ def _resolve_opentela_bootstrap_addr(launch_args: LaunchArgs) -> str:
     return launch_args.opentela_bootstrap_addr or OPENTELA_BOOTSTRAP_ADDR
 
 
+def _opentela_agent_wrap(inner_cmd: str, launch_args: LaunchArgs, service_port: int) -> str:
+    # OpenTela v2: the agent dials out to the gateway over one WebSocket and
+    # forwards to the server on localhost; it listens on nothing. It is fetched
+    # from the gateway, so agent and gateway are always the same build. The
+    # worker token is read with tracing off so it does not land in the job log.
+    gateway = launch_args.opentela_gateway
+    return (
+        "# OpenTela v2: fetch the agent from the gateway and join with the worker token.\n"
+        'otela_agent_dir="/tmp/sml-otela-agent-${SLURM_JOB_ID:-0}-$$"\n'
+        'mkdir -p "$otela_agent_dir"\n'
+        'case "$(uname -m)" in aarch64) otela_arch=arm64 ;; *) otela_arch=amd64 ;; esac\n'
+        f'curl -fsSL --retry 5 --retry-delay 5 "{gateway}/download/otela-agent-linux-$otela_arch.tar.gz" \\\n'
+        '    | tar xz -C "$otela_agent_dir"\n'
+        "set +x\n"
+        f"OTELA_TOKEN=$(cat {shlex.quote(launch_args.opentela_token_file)})\n"
+        "export OTELA_TOKEN\n"
+        "set -x\n"
+        '"$otela_agent_dir/otela-agent" \\\n'
+        f'    -gateway "{gateway}" \\\n'
+        "    -service llm \\\n"
+        f"    -target http://127.0.0.1:{service_port} \\\n"
+        f"    -target-timeout {_OPENTELA_AGENT_TARGET_TIMEOUT} \\\n"
+        f"    -model {shlex.quote(launch_args.served_model_name)} \\\n"
+        f"{_opentela_labels(launch_args, flag='-label')}"
+        f'    -subprocess "{inner_cmd}"'
+    )
+
+
 def _opentela_wrap(inner_cmd: str, launch_args: LaunchArgs, service_port: int = FRAMEWORK_PORT) -> str:
+    if launch_args.opentela_gateway:
+        return _opentela_agent_wrap(inner_cmd, launch_args, service_port)
     bootstrap_addr = _resolve_opentela_bootstrap_addr(launch_args)
     return (
         f"$OPENTELA_BIN start \\\n"
@@ -149,6 +186,10 @@ def _opentela_wrap_head(inner_cmd: str, launch_args: LaunchArgs) -> str:
 
 
 def _opentela_wrap_metrics_only(inner_cmd: str, launch_args: LaunchArgs) -> str:
+    if launch_args.opentela_gateway:
+        # v2 has no metrics-only membership: a gateway only knows workers that
+        # serve. Nodes that do not serve run their command directly.
+        return inner_cmd
     bootstrap_addr = _resolve_opentela_bootstrap_addr(launch_args)
     return (
         f"$OPENTELA_BIN start \\\n"
@@ -408,7 +449,7 @@ def _render_telemetry(launch_args: LaunchArgs) -> str:
         f'"router_port": {SGLANG_ROUTER_PORT}, '
         f'"router_args": "{launch_args.router_args}", '
         f'"ocf_enabled": {use_opentela}, '
-        f'"ocf_bootstrap_addr": "{_resolve_opentela_bootstrap_addr(launch_args)}", '
+        f'"ocf_bootstrap_addr": "{launch_args.opentela_gateway or _resolve_opentela_bootstrap_addr(launch_args)}", '
         '"ocf_service_name": "llm", '
         f'"ocf_service_port": {opentela_service_port}, '
         f'"model_launch_version": "{sml_version}"'
@@ -756,7 +797,7 @@ def _render_health_checker(launch_args: LaunchArgs) -> str:
         "if command -v python3 >/dev/null 2>&1; then\n"
         f'    SML_HEALTH_REPORT_PATH="{report_path}" \\\n'
         f"        SML_HEALTH_FRAMEWORK_PORT={FRAMEWORK_PORT} \\\n"
-        f"        SML_HEALTH_OPENTELA_PORT={_OPENTELA_HTTP_PORT} \\\n"
+        f"        SML_HEALTH_OPENTELA_PORT={0 if launch_args.opentela_gateway else _OPENTELA_HTTP_PORT} \\\n"
         f"        SML_HEALTH_INTERVAL={_HEALTH_INTERVAL_SECONDS} \\\n"
         f"        SML_HEALTH_TIMEOUT={_HEALTH_TIMEOUT_SECONDS} \\\n"
         f"        SML_HEALTH_NODES_PER_REPLICA={npr} \\\n"

@@ -3,7 +3,7 @@ from swiss_ai_model_launch.cli.main import (
     build_launch_args_from_advanced,
 )
 from swiss_ai_model_launch.launchers import FirecRESTLauncher
-from swiss_ai_model_launch.launchers.framework import OPENTELA_BOOTSTRAP_ADDR_DEV
+from swiss_ai_model_launch.launchers.framework import OPENTELA_GATEWAY_DEV
 
 
 def _minimal_advanced_args(*extra: str):
@@ -31,10 +31,17 @@ def test_advanced_default_leaves_bootstrap_addr_unset():
     assert la.opentela_bootstrap_addr is None
 
 
-def test_advanced_dev_flag_selects_dev_bootstrap_addr():
+def test_advanced_default_leaves_gateway_unset():
+    args = _minimal_advanced_args()
+    la = build_launch_args_from_advanced(args, username="alice", account="proj01", partition="normal")
+    assert la.opentela_gateway is None
+
+
+def test_advanced_dev_flag_selects_the_v2_dev_gateway():
     args = _minimal_advanced_args("--dev")
     la = build_launch_args_from_advanced(args, username="alice", account="proj01", partition="normal")
-    assert la.opentela_bootstrap_addr == OPENTELA_BOOTSTRAP_ADDR_DEV
+    assert la.opentela_gateway == OPENTELA_GATEWAY_DEV
+    assert la.opentela_bootstrap_addr is None
 
 
 def test_advanced_router_defaults_to_opentela():
@@ -62,6 +69,8 @@ def test_advanced_explicit_addr_overrides_dev():
     args = _minimal_advanced_args("--dev", "--opentela-bootstrap-addr", custom)
     la = build_launch_args_from_advanced(args, username="alice", account="proj01", partition="normal")
     assert la.opentela_bootstrap_addr == custom
+    # An explicit v1 peer wins: the job joins that mesh, not the v2 gateway.
+    assert la.opentela_gateway is None
 
 
 def test_advanced_account_is_parsed():
